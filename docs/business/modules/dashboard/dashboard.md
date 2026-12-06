@@ -7,7 +7,7 @@ The Dashboard is the first page Admin and Super Admin users see after logging in
 The Dashboard summarises data from the other modules. It does not replace them:
 - **Tenants** (`tenants/tenants-list.md`, `tenants/new-tenant.md`): tenant records, renewal status, overdue status.
 - **Parking Space Layout** (`tenants/parking-space-layout.md`): spaces, occupants, capacity.
-- **Revenue and Analytics** (`revenu-and-analytics/revenue-and-analytics.md`): full financial reports, charts, payment history, Past Tenants.
+- **Revenue and Analytics** (`revenue-and-analytics/revenue-and-analytics.md`): full financial reports, charts, payment history, Past Tenants.
 
 The Dashboard is read-only. Every change (adding a tenant, moving a vehicle, recording a payment) happens in its own module. The Dashboard links to that module.
 
