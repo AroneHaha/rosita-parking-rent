@@ -29,7 +29,7 @@ type(scope): short imperative summary
 ```
 
 - **type:** `feat`, `fix`, `refactor`, `chore`, `docs`, `test`, `style`, `perf`.
-- **scope:** the module touched, e.g. `auth`, `slots`, `booking`, `payment`, `admin`, `dashboard`, `landing`, `seed`. Omit it when the change spans many modules. Update this list as modules are added.
+- **scope:** the module touched, e.g. `auth`, `slots`, `booking`, `payment`, `admin`, `dashboard`, `tenants`, `landing`, `seed`. Omit it when the change spans many modules. Update this list as modules are added.
 - **Summary:** lowercase, imperative ("add", "fix", "block"), no trailing period, under ~72 characters.
 - Reference a related PR as `(#12)` when the commit follows up on it.
 - One logical change per commit. Don't commit test screenshots, scratch scripts, `.env` files or other secrets.
