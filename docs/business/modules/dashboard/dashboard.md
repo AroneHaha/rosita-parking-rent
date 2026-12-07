@@ -5,9 +5,9 @@
 The Dashboard is the first page Admin and Super Admin users see after logging in. It gives a quick overview of today's parking operations and shows what needs attention right now.
 
 The Dashboard summarises data from the other modules. It does not replace them:
-- **Tenants** (`tenants/tenants-list.md`, `tenants/new-tenant.md`): tenant records, renewal status, overdue status.
+- **Tenants** (`tenants/tenants-list.md`, `tenants/new-tenant.md`): tenant records, renewal status, overdue status, and the Daily Payment Checklist where payments are recorded.
 - **Parking Space Layout** (`tenants/parking-space-layout.md`): spaces, occupants, capacity.
-- **Revenue and Analytics** (`revenue-and-analytics/revenue-and-analytics.md`): full financial reports, charts, payment history, Past Tenants.
+- **Revenue and Analytics** (`revenue-and-analytics/revenue-and-analytics.md`): read-only financial reports, charts, payment history, Past Tenants.
 
 The Dashboard is read-only. Every change (adding a tenant, moving a vehicle, recording a payment) happens in its own module. The Dashboard links to that module.
 
@@ -81,7 +81,7 @@ Show short lists of tenants who need action. Each list shows at most 5 rows and 
 ### 5.4 Payments Due Today
 - Tenants with a payment due today that is not yet marked Paid in the Daily Payment Checklist.
 - Columns: Full Name, Plate Number, Amount Due.
-- Selecting a row opens that tenant's Daily Payment Checklist.
+- Selecting a row opens that tenant's Daily Payment Checklist (the Payment action in the Tenants list).
 
 Double-clicking a tenant row opens the tenant's details, the same as in the Tenants list.
 
@@ -97,7 +97,7 @@ Include a **View all** link to Payment History in Revenue and Analytics.
 Provide buttons for common tasks:
 - **Add New Tenant**: opens the New Tenant form.
 - **Parking Layout**: opens the Parking Space Layout page.
-- **Payment Checklist**: opens the Daily Payment Checklist.
+- **Payment Checklist**: opens the Tenants list, where each tenant's Payment action opens their Daily Payment Checklist.
 
 ## 8. Shared Definitions
 

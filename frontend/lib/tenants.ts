@@ -19,8 +19,18 @@ export type Tenant = {
   expirationDate: string; // YYYY-MM-DD
   fee: number;
   arrangement: Arrangement;
-  amountPaid: number;
-  paymentMethod: string | null;
+  payments: Payment[]; // amount paid and balance are always worked out from these
+};
+
+// One payment covers one or more rental days (day 1 = start date). A voided payment stays in the history.
+export type Payment = {
+  id: number;
+  days: number[];
+  amount: number;
+  method: string;
+  paidAt: string; // ISO date and time
+  recordedBy: string;
+  voided: { at: string; reason: string } | null;
 };
 
 export const VEHICLE_LABELS: Record<VehicleType, string> = { "2": "2-Wheeled", "3": "3-Wheeled", "4": "4-Wheeled" };
@@ -103,8 +113,131 @@ export function fullName(tenant: Pick<Tenant, "firstName" | "surname">) {
   return `${tenant.surname}, ${tenant.firstName}`;
 }
 
-export function balance(tenant: Pick<Tenant, "fee" | "amountPaid">) {
-  return Math.max(tenant.fee - tenant.amountPaid, 0);
+// Money is added in centavos so ₱33.33 + ₱33.33 + ... never drifts.
+function toPesos(centavos: number) {
+  return centavos / 100;
+}
+
+export function sumPesos(amounts: number[]) {
+  return toPesos(amounts.reduce((sum, a) => sum + Math.round(a * 100), 0));
+}
+
+export function amountPaid(tenant: Pick<Tenant, "payments">) {
+  return sumPesos(tenant.payments.filter((p) => !p.voided).map((p) => p.amount));
+}
+
+export function balance(tenant: Pick<Tenant, "fee" | "payments">) {
+  return Math.max(sumPesos([tenant.fee, -amountPaid(tenant)]), 0);
+}
+
+// The fee split across the rental days. Centavos that don't divide evenly go on the last day, so the days add up to the fee.
+export function dayAmounts(fee: number, plan: Plan): number[] {
+  const days = PLAN_DAYS[plan];
+  const total = Math.round(fee * 100);
+  const each = Math.floor(total / days);
+  return Array.from({ length: days }, (_, i) => toPesos(i === days - 1 ? total - each * (days - 1) : each));
+}
+
+export function dayDate(startDate: string, day: number) {
+  return addDays(startDate, day - 1);
+}
+
+export function paidDays(tenant: Pick<Tenant, "payments">) {
+  return new Set(tenant.payments.filter((p) => !p.voided).flatMap((p) => p.days));
+}
+
+export function lastPayment(tenant: Pick<Tenant, "payments">) {
+  return tenant.payments.filter((p) => !p.voided).at(-1) ?? null;
+}
+
+// "Days 1–3, 5" / "Day 4"
+export function formatDays(days: number[]) {
+  const sorted = [...days].sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const from = sorted[i];
+    while (sorted[i + 1] === sorted[i] + 1) i++;
+    parts.push(from === sorted[i] ? `${from}` : `${from}–${sorted[i]}`);
+  }
+  return `${sorted.length === 1 ? "Day" : "Days"} ${parts.join(", ")}`;
+}
+
+export function formatDateTime(iso: string) {
+  return new Date(iso).toLocaleString("en-PH", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function nextPaymentId(tenant: Pick<Tenant, "payments">) {
+  return Math.max(0, ...tenant.payments.map((p) => p.id)) + 1;
+}
+
+// Records one payment for the chosen unpaid days. The amount is always the days' share of the fee, never typed in.
+// Returns an error message instead when the days are invalid or already paid (e.g. a second click or stale screen).
+export function recordPayment(tenant: Tenant, days: number[], method: string, paidAt: string, recordedBy: string): Tenant | string {
+  const unique = [...new Set(days)].sort((a, b) => a - b);
+  const total = PLAN_DAYS[tenant.plan];
+  if (unique.length === 0) return "Select at least one unpaid day.";
+  if (unique.some((d) => !Number.isInteger(d) || d < 1 || d > total)) return "One of the selected days is not part of this rental.";
+  if (!method) return "Choose the payment method.";
+  const paid = paidDays(tenant);
+  const already = unique.filter((d) => paid.has(d));
+  if (already.length) return `${formatDays(already)} ${already.length === 1 ? "is" : "are"} already paid.`;
+  const shares = dayAmounts(tenant.fee, tenant.plan);
+  const payment: Payment = { id: nextPaymentId(tenant), days: unique, amount: sumPesos(unique.map((d) => shares[d - 1])), method, paidAt, recordedBy, voided: null };
+  return { ...tenant, payments: [...tenant.payments, payment] };
+}
+
+// Marks a payment's days unpaid again by voiding the payment; the record and the reason stay in the history.
+export function voidPayment(tenant: Tenant, paymentId: number, reason: string, at: string): Tenant | string {
+  const trimmed = reason.trim();
+  if (!trimmed) return "Enter the reason for the correction.";
+  if (trimmed.length > MAX_REASON) return `Keep the reason under ${MAX_REASON} characters.`;
+  const payment = tenant.payments.find((p) => p.id === paymentId);
+  if (!payment || payment.voided) return "This payment was already marked unpaid.";
+  return { ...tenant, payments: tenant.payments.map((p) => (p.id === paymentId ? { ...p, voided: { at, reason: trimmed } } : p)) };
+}
+
+export const MAX_REASON = 255;
+
+// The first payment saved with a new or renewed rental: upfront covers every day, pay daily covers the first days paid now.
+export function initialPayments(summary: RentalSummary, method: string, paidAt: string, recordedBy: string): Payment[] {
+  if (summary.payDays === 0) return [];
+  const days = Array.from({ length: summary.payDays }, (_, i) => i + 1);
+  return [{ id: 1, days, amount: summary.payNow, method, paidAt, recordedBy, voided: null }];
+}
+
+// The plan, start date and payment part of the add tenant and renew forms.
+export type RentalValues = { plan: Plan | ""; startDate: string | null; arrangement: Arrangement | ""; paymentMethod: string; daysPaid: string };
+export type RentalErrors = Partial<Record<"plan" | "startDate" | "arrangement" | "paymentMethod" | "daysPaid", string>>;
+// payDays: how many days (from day 1) the first payment covers; payNow: their share of the fee.
+export type RentalSummary = { start: string | null; fee: number | null; expiration: string | null; payDays: number; payNow: number; perDay: number[] };
+
+// Fee, dates and amount paid now; a null means a choice is still missing.
+export function rentalSummary(values: RentalValues, vehicleType: VehicleType | "", fallbackStart: string | null): RentalSummary {
+  const start = values.startDate ?? fallbackStart;
+  const fee = vehicleType && values.plan ? RATES[vehicleType][values.plan] : null;
+  const expiration = start && values.plan ? addDays(start, PLAN_DAYS[values.plan]) : null;
+  const perDay = fee !== null && values.plan ? dayAmounts(fee, values.plan) : [];
+  const typed = Number(values.daysPaid);
+  const validDays = Number.isInteger(typed) && typed >= 0 && typed <= perDay.length ? typed : 0;
+  const payDays = values.arrangement === "upfront" ? perDay.length : values.arrangement === "daily" ? validDays : 0;
+  return { start, fee, expiration, payDays, payNow: sumPesos(perDay.slice(0, payDays)), perDay };
+}
+
+// Keys come out in form order, so the first one is the field to focus.
+export function validateRental(values: RentalValues, summary: RentalSummary): RentalErrors {
+  const found: RentalErrors = {};
+  if (!values.plan) found.plan = "Choose a rental plan.";
+  if (!summary.start) found.startDate = "Pick the start date.";
+  if (!values.arrangement) found.arrangement = "Choose how the tenant will pay.";
+  if (values.arrangement === "daily" && values.daysPaid.trim()) {
+    const days = Number(values.daysPaid);
+    const max = summary.perDay.length;
+    if (!Number.isInteger(days) || days < 0 || (max > 0 && days > max)) {
+      found.daysPaid = max ? `Enter a whole number of days from 0 to ${max}.` : "Enter a whole number of days.";
+    }
+  }
+  if (summary.payNow > 0 && !values.paymentMethod) found.paymentMethod = "Choose the payment method.";
+  return found;
 }
 
 function normalize(text: string) {
@@ -141,7 +274,7 @@ export function spaceLabel(space: number) {
 }
 
 export function formatPeso(amount: number) {
-  return `₱${amount.toLocaleString("en-PH")}`;
+  return `₱${amount.toLocaleString("en-PH", { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 2 })}`;
 }
 
 export function formatDate(iso: string) {
@@ -152,6 +285,7 @@ type Sample = [string, string, string, string, VehicleType, string, number, Plan
 
 // shortcut: hardcoded sample tenants so the screens can be reviewed without a backend; remove once the tenants API exists.
 // Fields: first name, surname, address, contact, vehicle, plate, space, plan, days until expiry, arrangement, amount paid.
+// "full" is one payment on the start date; a number is paid one day at a time, each on its own day.
 const SAMPLES: Sample[] = [
   ["Juan", "Dela Cruz", "12 Mabini St., Brgy. San Roque", "0917 123 4567", "4", "NBC 1234", 1, "monthly", 21, "upfront", "full"],
   ["Maria", "Santos", "45 Rizal Ave., Brgy. Poblacion", "0918 234 5678", "2", "123 ABC", 2, "weekly", 3, "daily", 140],
@@ -173,7 +307,18 @@ export function sampleTenants(today: string): Tenant[] {
   return SAMPLES.map(([firstName, surname, address, contact, vehicleType, plate, space, plan, days, arrangement, paid], i) => {
     const fee = RATES[vehicleType][plan];
     const expirationDate = addDays(today, days);
-    const amountPaid = paid === "full" ? fee : paid;
+    const startDate = addDays(expirationDate, -PLAN_DAYS[plan]);
+    const method = PAYMENT_METHODS[i % PAYMENT_METHODS.length];
+    const shares = dayAmounts(fee, plan);
+    const at = (day: number) => `${dayDate(startDate, day)}T09:${String(10 + day).padStart(2, "0")}:00`;
+    let payments: Payment[];
+    if (paid === "full") {
+      const paidOn = startDate <= today ? startDate : today; // a rental starting soon was paid today, not in the future
+      payments = [{ id: 1, days: shares.map((_, d) => d + 1), amount: fee, method, paidAt: `${paidOn}T09:11:00`, recordedBy: "Admin", voided: null }];
+    } else {
+      const count = shares.findIndex((_, d) => sumPesos(shares.slice(0, d + 1)) > paid);
+      payments = Array.from({ length: count === -1 ? shares.length : count }, (_, d) => ({ id: d + 1, days: [d + 1], amount: shares[d], method, paidAt: at(d + 1), recordedBy: "Admin", voided: null }));
+    }
     return {
       id: i + 1,
       firstName,
@@ -184,12 +329,11 @@ export function sampleTenants(today: string): Tenant[] {
       plate,
       space,
       plan,
-      startDate: addDays(expirationDate, -PLAN_DAYS[plan]),
+      startDate,
       expirationDate,
       fee,
       arrangement,
-      amountPaid,
-      paymentMethod: amountPaid > 0 ? PAYMENT_METHODS[i % PAYMENT_METHODS.length] : null,
+      payments,
     };
   });
 }

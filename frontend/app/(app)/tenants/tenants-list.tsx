@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState, type CSSProperties, type MouseEvent } from "react";
 import {
   balance,
@@ -14,12 +13,13 @@ import {
   type Tenant,
   type VehicleType,
 } from "@/lib/tenants";
-import { TenantDialog, type DialogState } from "./tenant-dialog";
+import { ClockIcon, WarningIcon } from "./renewal-icons";
+import { TenantDialog, type DialogState, type TenantAction } from "./tenant-dialog";
 import { useTenants } from "./tenants-store";
 
 const PAGE_SIZE = 12;
 
-// shortcut: no logged-in user yet, so Delete is always shown; show it only to the Super Admin once roles exist.
+// shortcut: no logged-in user yet, so Remove is always shown; show it only to the Super Admin once roles exist.
 const CAN_DELETE = true;
 
 const STATUS_FILTERS: { value: RenewalStatus; label: string }[] = [
@@ -93,7 +93,7 @@ export function TenantsList() {
     setPage(1);
   }
 
-  function openFromMenu(event: MouseEvent<HTMLButtonElement>, kind: "view" | "edit" | "delete", tenant: Tenant) {
+  function openFromMenu(event: MouseEvent<HTMLButtonElement>, kind: TenantAction, tenant: Tenant) {
     event.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
     setDialog({ kind, tenant });
   }
@@ -114,9 +114,10 @@ export function TenantsList() {
   const firstShown = results.length ? (currentPage - 1) * PAGE_SIZE + 1 : 0;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="mt-6 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <label className="input w-full xl:max-w-sm">
+    <div className="flex flex-1 flex-col md:min-h-0">
+      {/* Small screens: search and Add tenant share the first row, filters go below. xl: one row, Add tenant last. */}
+      <div className="mt-6 flex flex-wrap items-end gap-3">
+        <label className="input order-1 min-w-0 flex-1 xl:max-w-sm">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="opacity-60">
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
@@ -134,7 +135,11 @@ export function TenantsList() {
           />
         </label>
 
-        <div className="flex flex-wrap items-end gap-4">
+        <button type="button" onClick={() => setDialog({ kind: "add" })} className="btn btn-primary order-2 xl:order-4 xl:btn-sm">
+          Add tenant
+        </button>
+
+        <div className="order-3 flex w-full flex-wrap items-end gap-4 xl:ml-auto xl:w-auto">
           <FilterGroup
             name="status"
             label="Renewal status"
@@ -160,22 +165,20 @@ export function TenantsList() {
               Clear filters
             </button>
           )}
-          <Link href="/tenants/new" className="btn btn-primary btn-sm">
-            Add tenant
-          </Link>
         </div>
       </div>
 
-      <div className="mt-4 min-h-64 flex-1 overflow-auto rounded-box border border-base-300 bg-base-100">
+      {/* Small screens: the box grows with its rows so the page scrolls once. md+: fills the screen and scrolls inside, header pinned. */}
+      <div className="mt-4 min-h-64 flex-1 rounded-box border border-base-300 bg-base-100 md:overflow-auto">
         {rows.length === 0 ? (
           <div className="flex flex-col items-center gap-3 px-4 py-16 text-center">
             {tenants.length === 0 ? (
               <>
                 <p className="font-semibold">No tenants yet</p>
                 <p className="text-sm text-base-content/70">Add a tenant to assign them a parking space.</p>
-                <Link href="/tenants/new" className="btn btn-primary btn-sm">
+                <button type="button" onClick={() => setDialog({ kind: "add" })} className="btn btn-primary btn-sm">
                   Add tenant
-                </Link>
+                </button>
               </>
             ) : (
               <>
@@ -188,82 +191,74 @@ export function TenantsList() {
             )}
           </div>
         ) : (
-          <table className="table table-pin-rows [&_td]:py-2">
-            <thead>
-              <tr>
-                <th>Full name</th>
-                <th>Address</th>
-                <th>Contact number</th>
-                <th>Plate number</th>
-                <th>Days before renewal</th>
-                <th>Plan</th>
-                <th>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((t) => {
-                const menuId = `tenant-menu-${t.id}`;
-                return (
-                  <tr
-                    key={t.id}
-                    onDoubleClick={() => setDialog({ kind: "view", tenant: t })}
-                    title="Double-click to view details"
-                    className="cursor-pointer hover:bg-base-200"
-                  >
-                    <td className="font-semibold whitespace-nowrap">{fullName(t)}</td>
-                    <td className="min-w-48">{t.address}</td>
-                    <td className="whitespace-nowrap">{t.contact}</td>
-                    <td className="whitespace-nowrap">{t.plate}</td>
-                    <td className="whitespace-nowrap">
-                      <RenewalCell tenant={t} today={today} />
-                    </td>
-                    <td>{PLAN_LABELS[t.plan]}</td>
-                    <td className="text-right" onDoubleClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        popoverTarget={menuId}
-                        style={{ anchorName: `--${menuId}` } as CSSProperties}
-                        aria-label={`Actions for ${fullName(t)}`}
-                        className="btn btn-sm btn-square"
-                      >
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                          <circle cx="12" cy="5" r="2" />
-                          <circle cx="12" cy="12" r="2" />
-                          <circle cx="12" cy="19" r="2" />
-                        </svg>
+          <>
+            {/* Small screens: one stacked block per tenant; tap anywhere on it to view details. */}
+            <ul className="divide-y divide-base-300 md:hidden">
+              {rows.map((t) => (
+                <li key={t.id} className="relative flex items-start gap-2 py-3 pr-2 pl-4 first:rounded-t-box last:rounded-b-box hover:bg-base-200">
+                  <div className="min-w-0 flex-1 text-sm">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <button type="button" onClick={() => setDialog({ kind: "view", tenant: t })} className="min-w-0 truncate text-left text-base font-semibold after:absolute after:inset-0">
+                        {fullName(t)}
                       </button>
-                      <ul
-                        popover="auto"
-                        id={menuId}
-                        style={{ positionAnchor: `--${menuId}` } as CSSProperties}
-                        className="dropdown dropdown-end menu w-44 rounded-box border border-base-300 bg-base-100 p-2"
-                      >
-                        <li>
-                          <button type="button" onClick={(e) => openFromMenu(e, "view", t)}>
-                            View details
-                          </button>
-                        </li>
-                        <li>
-                          <button type="button" onClick={(e) => openFromMenu(e, "edit", t)}>
-                            Edit
-                          </button>
-                        </li>
-                        {CAN_DELETE && (
-                          <li>
-                            <button type="button" onClick={(e) => openFromMenu(e, "delete", t)} className="text-error">
-                              Delete
-                            </button>
-                          </li>
-                        )}
-                      </ul>
-                    </td>
+                      <span className="shrink-0 text-base-content/70">{PLAN_LABELS[t.plan]}</span>
+                    </div>
+                    <p>
+                      <span className="font-medium">{t.plate}</span>
+                      <span className="ml-3">{t.contact}</span>
+                    </p>
+                    <p className="truncate text-base-content/70">{t.address}</p>
+                    <div className="mt-2">
+                      <RenewalCell tenant={t} today={today} />
+                    </div>
+                  </div>
+                  <div className="relative">
+                    <RowMenu id={`tenant-menu-sm-${t.id}`} tenant={t} onOpen={openFromMenu} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {/* The wrapper hides the table on small screens: daisyUI's `table` class sets display and would win over `hidden`. */}
+            <div className="hidden md:block">
+              <table className="table table-pin-rows [&_td]:py-2">
+                <thead>
+                  <tr>
+                    <th>Full name</th>
+                    <th>Address</th>
+                    <th>Contact number</th>
+                    <th>Plate number</th>
+                    <th>Days before renewal</th>
+                    <th>Plan</th>
+                    <th>
+                      <span className="sr-only">Actions</span>
+                    </th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                </thead>
+                <tbody>
+                  {rows.map((t) => (
+                      <tr
+                        key={t.id}
+                        onDoubleClick={() => setDialog({ kind: "view", tenant: t })}
+                        title="Double-click to view details"
+                        className="cursor-pointer hover:bg-base-200"
+                      >
+                        <td className="font-semibold whitespace-nowrap">{fullName(t)}</td>
+                        <td className="min-w-48">{t.address}</td>
+                        <td className="whitespace-nowrap">{t.contact}</td>
+                        <td className="whitespace-nowrap">{t.plate}</td>
+                        <td className="whitespace-nowrap">
+                          <RenewalCell tenant={t} today={today} />
+                        </td>
+                        <td>{PLAN_LABELS[t.plan]}</td>
+                        <td className="text-right" onDoubleClick={(e) => e.stopPropagation()}>
+                          <RowMenu id={`tenant-menu-${t.id}`} tenant={t} onOpen={openFromMenu} />
+                        </td>
+                      </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 
@@ -291,11 +286,61 @@ export function TenantsList() {
       <TenantDialog state={dialog} onChange={setDialog} />
 
       {flash && (
-        <div className="toast toast-end" role="status">
+        <div className="toast toast-center sm:toast-end" role="status">
           <div className="alert border-base-300 bg-base-100">{flash}</div>
         </div>
       )}
     </div>
+  );
+}
+
+// The ⋮ button and its popover menu. The id must be unique on the page (the table and the small-screen list each pass their own).
+function RowMenu({ id, tenant, onOpen }: { id: string; tenant: Tenant; onOpen: (event: MouseEvent<HTMLButtonElement>, kind: TenantAction, tenant: Tenant) => void }) {
+  return (
+    <>
+      <button
+        type="button"
+        popoverTarget={id}
+        style={{ anchorName: `--${id}` } as CSSProperties}
+        aria-label={`Actions for ${fullName(tenant)}`}
+        className="btn btn-sm btn-square"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="12" cy="5" r="2" />
+          <circle cx="12" cy="12" r="2" />
+          <circle cx="12" cy="19" r="2" />
+        </svg>
+      </button>
+      <ul popover="auto" id={id} style={{ positionAnchor: `--${id}` } as CSSProperties} className="dropdown dropdown-end menu w-44 rounded-box border border-base-300 bg-base-100 p-2">
+        <li>
+          <button type="button" onClick={(e) => onOpen(e, "view", tenant)}>
+            View details
+          </button>
+        </li>
+        <li>
+          <button type="button" onClick={(e) => onOpen(e, "edit", tenant)}>
+            Edit
+          </button>
+        </li>
+        <li>
+          <button type="button" onClick={(e) => onOpen(e, "renew", tenant)}>
+            Renew
+          </button>
+        </li>
+        <li>
+          <button type="button" onClick={(e) => onOpen(e, "payment", tenant)}>
+            Payment
+          </button>
+        </li>
+        {CAN_DELETE && (
+          <li>
+            <button type="button" onClick={(e) => onOpen(e, "delete", tenant)} className="text-error">
+              Remove
+            </button>
+          </li>
+        )}
+      </ul>
+    </>
   );
 }
 
@@ -329,21 +374,4 @@ function RenewalCell({ tenant, today }: { tenant: Tenant; today: string }) {
     );
   }
   return <p>{days} days left</p>;
-}
-
-function WarningIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0">
-      <path d="M12 3 2 20h20L12 3zM12 10v4M12 17h.01" />
-    </svg>
-  );
-}
-
-function ClockIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="mt-0.5 shrink-0">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
-  );
 }

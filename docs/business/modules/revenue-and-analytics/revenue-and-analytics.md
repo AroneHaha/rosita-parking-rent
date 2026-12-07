@@ -4,7 +4,16 @@
 
 The Revenue and Analytics feature provides Admin and Super Admin users with an overview of the parking facility's financial performance, tenant payments, rental activity, and parking space occupancy.
 
-It must include summary cards, charts, payment tracking, and historical tenant records.
+It must include summary cards, charts, payment history, past tenant records and reports.
+
+### Module boundary: Revenue and Analytics is read-only
+
+Revenue and Analytics only shows and summarises data. It does not change tenant, rental or payment records.
+
+- Every change happens in the **Tenants** module (`tenants/tenants-list.md`): adding, editing, renewing and removing tenants, and recording payments.
+- Payments are recorded through the **Payment** action in the Tenants list, which opens the tenant's Daily Payment Checklist (`tenants/tenants-list.md` §4.5).
+- A tenant becomes a Past Tenant through the **Remove** action in the Tenants list (`tenants/tenants-list.md` §4.6).
+- One exception is still undecided: collecting a balance from a past tenant. See §12.
 
 All displayed information must come from actual database records and update when new transactions or changes occur.
 
@@ -79,53 +88,17 @@ For example, a parking space with 2 remaining capacity units can accommodate two
 
 **Important:** Available capacity must not be calculated by simply counting empty parking spaces. The system must consider the remaining capacity of every space.
 
-## 4. Daily Payment Checklist
+## 4. Daily Payment Checklist (moved)
 
-The system must provide a payment tracking feature that allows Admin and Super Admin users to monitor whether tenants have paid according to their selected rental plan.
+The Daily Payment Checklist is now the **Payment** action in the Tenants list. See `tenants/tenants-list.md` §4.5 for how it works and its rules.
 
-This feature is called the **Daily Payment Checklist**.
-
-### How It Works
-
-The system must generate payment indicators based on the tenant's rental plan.
-
-Examples:
-
-- **7-Day Plan:** Display 7 payment indicators, one for each day.
-- **30-Day Plan:** Display 30 payment indicators, one for each day.
-- **Daily Plan:** Display the applicable daily payment period.
-
-Each indicator must have two possible states:
-
-- **Paid (✓):** The payment for that day has been received and recorded.
-- **Unpaid (✗):** The payment for that day has not yet been received.
-
-### Admin Actions
-
-Both Admin and Super Admin users must be able to:
-- Mark a payment day as Paid.
-- Mark a payment day as Unpaid when correcting an incorrectly recorded payment, subject to the system's payment correction rules.
-- View the payment date and time.
-- View the amount expected for each day.
-- View the amount actually paid.
-- View the payment method.
-- See which admin recorded or updated the payment.
-
-### Important Rules
-- Each indicator must correspond to an actual rental day.
-- A checkmark must only be recorded when a payment has been successfully received and verified.
-- Marking a day as Paid must create or reference an actual payment record.
-- Marking a day as Unpaid must not silently delete an existing payment record.
-- Payment corrections must be recorded in the audit log.
-- The system must prevent duplicate payments for the same rental obligation.
-- The checklist must update the tenant's total paid amount and outstanding balance.
-- The checklist must follow the tenant's actual rental start and expiration dates.
-
-**Important:** The checklist is a payment tracking interface, not a replacement for the payment records. Every payment must still have its own database record.
+Revenue and Analytics shows the results of the checklist (payment history, totals paid, balances, overdue counts) but does not let users change them.
 
 ## 5. Past Tenants Records
 
-The system must maintain a separate section for Past Tenants.
+The system must maintain a separate section for Past Tenants. The section is view-only.
+
+A tenant is moved here by the **Remove** action in the Tenants list (`tenants/tenants-list.md` §4.6), which records the date and the reason.
 
 Past tenants are individuals whose rental arrangements have ended and who no longer occupy a parking space.
 
@@ -242,12 +215,13 @@ Both roles can:
 - View analytics and charts.
 - View active and past tenant records.
 - View payment history.
-- Update the Daily Payment Checklist.
 - Generate reports.
+
+Recording payments and correcting the Daily Payment Checklist happen in the Tenants module (`tenants/tenants-list.md` §4.5), not here.
 
 The backend must enforce authentication and authorization for all related actions.
 
-Payment corrections and changes to payment status must be recorded in the audit logs, including:
+Payment corrections and changes to payment status (made in the Tenants module) must be recorded in the audit logs, including:
 - Admin ID
 - Tenant ID
 - Previous payment status
@@ -265,7 +239,7 @@ Payment corrections and changes to payment status must be recorded in the audit 
 - Do not count unpaid balances as collected revenue.
 - Keep historical payment records even after a tenant becomes inactive.
 - Use backend calculations as the source of truth.
-- Use database transactions for payment updates and related changes.
+- Read-only: no endpoint in this module creates, updates or deletes tenant, rental or payment records.
 - Prevent duplicate payment records and conflicting updates.
 - Ensure charts and summary cards use consistent data.
 - Provide loading, empty, success, and error states.
@@ -279,9 +253,15 @@ Payment corrections and changes to payment status must be recorded in the audit 
 - Display current parking occupancy and available capacity by vehicle type.
 - Maintain Past Tenants records even after they stop occupying a parking space.
 - Preserve historical tenant and payment information.
-- Provide a Daily Payment Checklist based on the tenant's rental plan.
-- Allow both Admin and Super Admin to update payment indicators.
+- Revenue and Analytics is read-only; the Daily Payment Checklist lives in the Tenants module.
 - Every payment must have an actual payment record with its date and time.
 - Payment corrections must be traceable.
 - Unpaid balances must remain recorded even after a tenant becomes a Past Tenant.
 - All analytics must be based on actual database records, not hardcoded or sample values.
+
+## 12. Open Questions
+
+1. **Collecting a past tenant's balance.** A tenant can be removed while still owing money. They no longer appear in the Tenants list, and this module is read-only, so there is nowhere to record a later payment. Options:
+   - **A (recommended):** Allow one action here: record a payment against a past tenant's outstanding balance.
+   - **B:** Restore the past tenant to the Tenants list first, then use the Payment action.
+   - **C:** Keep the balance as a record only; it is never collected in the system.

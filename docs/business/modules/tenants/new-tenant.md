@@ -90,6 +90,7 @@ The system must provide three payment arrangements:
 
 ### B. Pay Daily
 - The tenant pays their rental fee daily.
+- When adding or renewing, the admin can enter how many days the tenant pays for now (counted from the start date). The amount is those days' share of the fee (see `tenants-list.md` §4.5). Later days are recorded with the Payment action.
 - Each payment must be recorded separately.
 - The system must track how much has been paid and how much remains unpaid.
 - The payment record must include the payment amount, payment method, date, and time.

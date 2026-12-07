@@ -73,7 +73,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="drawer h-dvh grid-rows-1 lg:drawer-open">
       <input id="app-drawer" type="checkbox" className="drawer-toggle" checked={open} onChange={(e) => setOpen(e.target.checked)} />
 
-      <div className="drawer-content flex min-h-0 flex-col overflow-y-auto bg-base-200">
+      {/* min-w-0: a grid item otherwise grows to fit wide content (like a table) and pushes the page past the screen edge. */}
+      <div className="drawer-content flex min-h-0 min-w-0 flex-col overflow-y-auto bg-base-200">
         {/* Top bar only on small screens, where the sidebar is hidden. */}
         <header className="navbar gap-2 border-b border-base-300 bg-base-100 px-4 lg:hidden">
           <button type="button" onClick={() => setOpen(true)} className="btn btn-square" aria-label="Open menu" aria-controls="app-sidebar" aria-expanded={open}>

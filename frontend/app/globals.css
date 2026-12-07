@@ -26,7 +26,7 @@
   --color-info-content: #ffffff;
   --color-success: #1f6b45;
   --color-success-content: #ffffff;
-  --color-warning: #2b332e;
+  --color-warning: #b45309; /* dark amber, 5:1 on white; used only for the "renew soon" icon */
   --color-warning-content: #ffffff;
   --color-error: #b42318;
   --color-error-content: #ffffff;
