@@ -80,33 +80,44 @@ export function TenantsListSkeleton() {
   );
 }
 
-// /tenants?remove=ID comes from Parking Spaces "Remove tenant" and opens that tenant's Remove confirmation.
-// Reading the URL needs a Suspense boundary around this list (cacheComponents), see page.tsx.
-function removeIdFrom(value: string | null) {
-  return value && /^\d{1,9}$/.test(value) ? Number(value) : null;
+// A link opens one tenant's dialog: ?remove=ID from Parking Spaces "Remove tenant", ?view=ID, ?renew=ID and ?payment=ID
+// from the notification bell. Reading the URL needs a Suspense boundary around this list (cacheComponents), see page.tsx.
+const LINK_PARAMS: [string, TenantAction][] = [
+  ["remove", "delete"],
+  ["view", "view"],
+  ["renew", "renew"],
+  ["payment", "payment"],
+];
+
+function linkFrom(params: URLSearchParams) {
+  for (const [param, kind] of LINK_PARAMS) {
+    const value = params.get(param);
+    if (value && /^\d{1,9}$/.test(value)) return { kind, id: Number(value), key: `${param}:${value}` };
+  }
+  return null;
 }
 
 export function TenantsList() {
   const router = useRouter();
-  const removeId = removeIdFrom(useSearchParams().get("remove"));
+  const link = linkFrom(useSearchParams());
   const { tenants, today, flash, setFlash } = useTenants();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<RenewalStatus | null>(null);
   const [vehicle, setVehicle] = useState<VehicleType | null>(null);
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<DialogState>(null);
-  // The id whose link was already handled. Next keeps this page alive while you visit others, so it is forgotten
-  // once the URL has no ?remove=, letting a later link for the same tenant open the confirmation again.
-  const [handledId, setHandledId] = useState<number | null>(null);
-  if (removeId === null && handledId !== null) setHandledId(null);
-  const linkOpen = removeId !== null && removeId !== handledId;
-  const linked = linkOpen && tenants ? tenants.find((t) => t.id === removeId) : undefined;
-  const shownDialog: DialogState = dialog ?? (linked ? { kind: "delete", tenant: linked } : null);
+  // The link that was already handled. Next keeps this page alive while you visit others, so it is forgotten
+  // once the URL has no link, letting a later link for the same tenant open the dialog again.
+  const [handledKey, setHandledKey] = useState<string | null>(null);
+  if (!link && handledKey !== null) setHandledKey(null);
+  const linkOpen = link !== null && link.key !== handledKey;
+  const linked = linkOpen && tenants ? tenants.find((t) => t.id === link.id) : undefined;
+  const shownDialog: DialogState = dialog ?? (linked && link ? { kind: link.kind, tenant: linked } : null);
 
-  // Any dialog change ends the link, and the ?remove= is dropped so Back or a reload doesn't reopen it.
+  // Any dialog change ends the link, and the link is dropped from the URL so Back or a reload doesn't reopen it.
   function changeDialog(next: DialogState) {
     if (linkOpen) {
-      setHandledId(removeId);
+      setHandledKey(link.key);
       router.replace("/tenants", { scroll: false });
     }
     setDialog(next);

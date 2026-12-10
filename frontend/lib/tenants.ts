@@ -146,6 +146,20 @@ export function paidDays(tenant: Pick<Tenant, "payments">) {
   return new Set(tenant.payments.filter((p) => !p.voided).flatMap((p) => p.days));
 }
 
+// Unpaid rental days whose deadline has passed (new-tenant.md §7). Pay upfront is due on the start date,
+// pay daily on each day, pay later on the last rental day; a day is overdue from the day after.
+export function overdueDays(tenant: Pick<Tenant, "plan" | "startDate" | "arrangement" | "payments">, today: string) {
+  const total = PLAN_DAYS[tenant.plan];
+  const paid = paidDays(tenant);
+  const due = (day: number) => dayDate(tenant.startDate, tenant.arrangement === "upfront" ? 1 : tenant.arrangement === "later" ? total : day);
+  return Array.from({ length: total }, (_, i) => i + 1).filter((day) => !paid.has(day) && due(day) < today);
+}
+
+export function overdueAmount(tenant: Pick<Tenant, "fee" | "plan" | "startDate" | "arrangement" | "payments">, today: string) {
+  const shares = dayAmounts(tenant.fee, tenant.plan);
+  return sumPesos(overdueDays(tenant, today).map((day) => shares[day - 1]));
+}
+
 export function lastPayment(tenant: Pick<Tenant, "payments">) {
   return tenant.payments.filter((p) => !p.voided).at(-1) ?? null;
 }
@@ -282,6 +296,13 @@ export const SPACE_STATUS_LABELS: Record<SpaceStatus, string> = { available: "Av
 export function spaceStatus(used: number): SpaceStatus {
   if (used === 0) return "available";
   return used >= SPACE_CAPACITY ? "full" : "partial";
+}
+
+// "full" when every space is full, "no-car" when no space has the 4 free units a car needs, otherwise null.
+export function lotAlert(tenants: Tenant[]): "full" | "no-car" | null {
+  const used = Array.from({ length: SPACE_COUNT }, (_, i) => usedUnits(i + 1, tenants));
+  if (used.every((u) => u >= SPACE_CAPACITY)) return "full";
+  return used.every((u) => SPACE_CAPACITY - u < UNITS["4"]) ? "no-car" : null;
 }
 
 // "3 / 4 units, 1 left"

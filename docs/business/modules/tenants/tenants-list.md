@@ -197,6 +197,7 @@ Remove ends the tenant's active rental and moves them to **Past Tenants** (`reve
 - Regular Admin accounts must not see or access the Remove action.
 - The backend must enforce this restriction, even if an Admin attempts to access the remove endpoint directly.
 - Parking Spaces can send you here for an expired tenant: `/tenants?remove=<id>` opens this confirmation for that tenant (`parking-space-layout.md` §7). Closing it drops the `?remove=` from the address.
+- The notification bell links here the same way: `/tenants?view=<id>` (details), `?renew=<id>` (Renew) and `?payment=<id>` (Payments) open that dialog for the tenant (`notifications/notifications.md`). Closing or switching the dialog drops the link from the address.
 - Display a confirmation dialog before proceeding, clearly identifying the tenant being removed.
 - Prevent accidental removal through an immediate confirmation requirement.
 - Refresh the tenant list after a successful removal.

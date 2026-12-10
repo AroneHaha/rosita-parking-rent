@@ -1,7 +1,7 @@
 // Run with: node --test lib/tenants.test.mts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDays, amountPaid, balance, dayAmounts, daysLeft, filterTenants, formatDays, formatPeso, initialPayments, isValidContact, closePlacement, filterPlacements, moveTenant, openPlacement, samplePlacements, sortPlacements, stayText, paidDays, recordPayment, rentalSummary, renewalStatus, sampleTenants, spaceLabel, spaceStatus, unitsText, usedUnits, validateRental, voidPayment, SPACE_CAPACITY, type RentalValues, type Tenant } from "./tenants.ts";
+import { addDays, amountPaid, lotAlert, overdueAmount, overdueDays, balance, dayAmounts, daysLeft, filterTenants, formatDays, formatPeso, initialPayments, isValidContact, closePlacement, filterPlacements, moveTenant, openPlacement, samplePlacements, sortPlacements, stayText, paidDays, recordPayment, rentalSummary, renewalStatus, sampleTenants, spaceLabel, spaceStatus, unitsText, usedUnits, validateRental, voidPayment, SPACE_CAPACITY, type RentalValues, type Tenant } from "./tenants.ts";
 
 const today = "2026-12-07";
 const tenants = sampleTenants(today);
@@ -201,4 +201,29 @@ test("history filters: one day, a range, search and space", () => {
   assert.deepEqual(names({ query: "NDA2468" }), ["Pascual, Dan"]);
   assert.deepEqual(names({ query: "nobody" }), []);
   assert.ok(names({ space: 1 }).every((n) => ["Pascual, Dan", "Dela Cruz, Juan"].includes(n)));
+});
+
+test("overdue days follow each payment arrangement's deadline", () => {
+  const today = "2026-12-11";
+  const byName = (surname: string) => sampleTenants(today).find((t) => t.surname === surname) as Tenant;
+  assert.equal(overdueDays(byName("Reyes"), today).length, 30); // pay later, ended 2 days ago, nothing paid
+  assert.equal(overdueAmount(byName("Reyes"), today), 1500);
+  assert.deepEqual(overdueDays(byName("Navarro"), today), Array.from({ length: 12 }, (_, i) => 19 + i)); // pay daily, 18 of 30 paid
+  assert.equal(overdueAmount(byName("Navarro"), today), 600);
+  assert.deepEqual(overdueDays(byName("Santos"), today), []); // pay daily, paid up to yesterday
+  assert.deepEqual(overdueDays(byName("Castillo"), today), []); // today's day is not overdue yet
+  assert.deepEqual(overdueDays(byName("Ramos"), today), []); // pay later, rental still running
+  const upfront = { ...byName("Dela Cruz"), payments: [] };
+  assert.equal(overdueDays(upfront, today).length, 30); // pay upfront is due on the start date
+  assert.deepEqual(overdueDays({ ...upfront, startDate: today }, today), []);
+});
+
+test("lot alert: full, no room for a car, or none", () => {
+  const car = (id: number, space: number) => ({ ...sampleTenants("2026-12-11")[0], id, space, vehicleType: "4" as const });
+  const bike = (id: number, space: number) => ({ ...car(id, space), vehicleType: "2" as const });
+  const cars = Array.from({ length: 16 }, (_, i) => car(i + 1, i + 1));
+  assert.equal(lotAlert(cars), "full");
+  assert.equal(lotAlert([...cars.slice(1), bike(99, 1)]), "no-car");
+  assert.equal(lotAlert(cars.slice(1)), null);
+  assert.equal(lotAlert([]), null);
 });
