@@ -24,6 +24,7 @@ import {
   filterPlacements,
   type HistoryFilters,
   type Placement,
+  type RenewalStatus,
   type SpaceStatus,
   type Tenant,
 } from "@/lib/tenants";
@@ -94,6 +95,29 @@ function spaceAt(x: number, y: number) {
 const SPACES = Array.from({ length: SPACE_COUNT }, (_, i) => i + 1);
 
 const plural = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
+
+// Same rule as the Tenants list: expired = "For renewal", 0–7 days left = renews soon.
+const renewalOf = (t: Tenant, today: string) => renewalStatus(daysLeft(t.expirationDate, today));
+function renewalNote(t: Tenant, today: string) {
+  const days = daysLeft(t.expirationDate, today);
+  if (days < 0) return `for renewal, expired ${plural(-days, "day")} ago`;
+  if (days === 0) return "expires today";
+  return days <= 7 ? `renews in ${plural(days, "day")}` : null;
+}
+
+// Marker on a vehicle: red "!" = for renewal (expired), amber clock = expires within 7 days. A solid disc, because the
+// outline icons used on Tenants don't show up on the dark lot. `className` places it and sets the ring that separates it from the vehicle.
+function RenewalMark({ status, className = "" }: { status: RenewalStatus; className?: string }) {
+  if (status === "active") return null;
+  const expired = status === "expired";
+  return (
+    <span className={`flex size-4 shrink-0 items-center justify-center rounded-full ${expired ? "bg-error text-error-content" : "bg-warning text-warning-content"} ${className}`} aria-hidden="true">
+      <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+        <path d={expired ? "M12 5v9M12 19h.01" : "M12 6v6l4 2.5"} />
+      </svg>
+    </span>
+  );
+}
 
 type Selection = { kind: "space"; space: number } | { kind: "vehicle"; id: number } | null;
 type Drag = { id: number; x: number; y: number; over: number | null };
@@ -254,20 +278,22 @@ export function ParkingMap() {
                     {placeVehicles(bySpace[space]).map((slot) => {
                       const t = slot.tenant;
                       const isSelected = selectedTenant?.id === t.id;
+                      const note = renewalNote(t, today);
                       return (
                         <button
                           key={t.id}
                           type="button"
                           {...pointerHandlers(t)}
                           style={slotStyle(slot, row === "C")}
-                          title={`${fullName(t)}, ${t.plate}`}
-                          aria-label={`${fullName(t)}, ${VEHICLE_LABELS[t.vehicleType]} ${t.plate}`}
+                          title={`${fullName(t)}, ${t.plate}${note ? `, ${note}` : ""}`}
+                          aria-label={`${fullName(t)}, ${VEHICLE_LABELS[t.vehicleType]} ${t.plate}${note ? `, ${note}` : ""}`}
                           aria-pressed={isSelected}
-                          className={`flex min-h-0 min-w-0 cursor-grab touch-none items-center justify-center rounded-sm p-0.5 focus-visible:outline-2 focus-visible:outline-base-100 active:cursor-grabbing ${
+                          className={`relative flex min-h-0 min-w-0 cursor-grab touch-none items-center justify-center rounded-sm p-0.5 focus-visible:outline-2 focus-visible:outline-base-100 active:cursor-grabbing ${
                             isSelected ? "outline-2 outline-offset-1 outline-base-100" : ""
                           } ${drag?.id === t.id ? "opacity-30" : ""}`}
                         >
                           <VehicleIcon type={t.vehicleType} horizontal={row === "C"} />
+                          <RenewalMark status={renewalOf(t, today)} className="absolute -top-1 -right-1 ring-2 ring-neutral" />
                         </button>
                       );
                     })}
@@ -313,6 +339,7 @@ export function ParkingMap() {
                 space={selection.space}
                 occupants={bySpace[selection.space]}
                 used={used[selection.space]}
+                today={today}
                 past={(placements ?? []).filter((p) => p.space === selection.space && p.to)}
                 onBack={() => setSelection(null)}
                 onSelect={(id) => setSelection({ kind: "vehicle", id })}
@@ -418,7 +445,19 @@ function ConfirmMove({
 function SpaceList({ used, onSelect }: { used: number[]; onSelect: (space: number) => void }) {
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-xs text-base-content/70">Select a space or a vehicle to see who is parked there.</p>
+      <div className="text-xs text-base-content/70">
+        <p>Select a space or a vehicle to see who is parked there.</p>
+        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="flex items-center gap-1.5">
+            <RenewalMark status="expired" />
+            For renewal
+          </span>
+          <span className="flex items-center gap-1.5">
+            <RenewalMark status="soon" />
+            Expires within 7 days
+          </span>
+        </p>
+      </div>
       {GROUPS.map(({ status, note }) => {
         const list = SPACES.filter((s) => spaceStatus(used[s]) === status);
         return (
@@ -662,6 +701,7 @@ function SpaceDetails({
   space,
   occupants,
   used,
+  today,
   past,
   onBack,
   onSelect,
@@ -670,6 +710,7 @@ function SpaceDetails({
   space: number;
   occupants: Tenant[];
   used: number;
+  today: string;
   past: Placement[];
   onBack: () => void;
   onSelect: (id: number) => void;
@@ -701,13 +742,15 @@ function SpaceDetails({
             {occupants.map((t) => (
               <li key={t.id}>
                 <button type="button" onClick={() => onSelect(t.id)} className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-primary">
-                  <span className="h-9 w-6 shrink-0">
+                  <span className="relative h-9 w-6 shrink-0">
                     <VehicleIcon type={t.vehicleType} tone="page" />
+                    <RenewalMark status={renewalOf(t, today)} className="absolute -top-1 -right-1.5 ring-2 ring-base-100" />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold">{fullName(t)}</span>
                     <span className="block text-xs text-base-content/70">
                       {VEHICLE_LABELS[t.vehicleType]}, {t.plate}
+                      {renewalNote(t, today) && `, ${renewalNote(t, today)}`}
                     </span>
                   </span>
                   <Chevron />

@@ -69,6 +69,7 @@ Requirements:
 - Vehicle placement must reflect the tenant's actual assigned parking space.
 - Display vehicles in their appropriate positions within each parking space.
 - Automatically load existing vehicle placements when the page opens or refreshes.
+- Mark each vehicle whose rental needs attention, using the same rule as the Tenants list: a red "!" when it has expired ("For renewal"), an amber clock when it expires within 7 days (0–7 days left). The mark is also on the vehicle's row in "Parked here now", its hover text and screen-reader label say why (e.g. "renews in 3 days"), and the Spaces panel shows a legend.
 - Do not use hardcoded vehicle placements or dummy records in the production implementation.
 
 ## 5. Drag-and-Drop Functionality
