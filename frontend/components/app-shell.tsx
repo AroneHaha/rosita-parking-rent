@@ -55,7 +55,8 @@ const NAV_ITEMS = [
   },
 ];
 
-export function AppShell({ children }: { children: ReactNode }) {
+// `bell` is the notification bell; it is passed in because it reads the tenant store, which lives in app/(app).
+export function AppShell({ children, bell }: { children: ReactNode; bell?: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -74,7 +75,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <input id="app-drawer" type="checkbox" className="drawer-toggle" checked={open} onChange={(e) => setOpen(e.target.checked)} />
 
       {/* min-w-0: a grid item otherwise grows to fit wide content (like a table) and pushes the page past the screen edge. */}
-      <div className="drawer-content flex min-h-0 min-w-0 flex-col overflow-y-auto bg-base-200">
+      <div className="drawer-content relative flex min-h-0 min-w-0 flex-col overflow-y-auto bg-base-200">
         {/* Top bar only on small screens, where the sidebar is hidden. */}
         <header className="navbar gap-2 border-b border-base-300 bg-base-100 px-4 lg:hidden">
           <button type="button" onClick={() => setOpen(true)} className="btn btn-square" aria-label="Open menu" aria-controls="app-sidebar" aria-expanded={open}>
@@ -87,6 +88,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="text-lg font-bold">Rosita Parking</span>
           </Link>
         </header>
+
+        {/* One bell for every size: phones, at the right end of the top bar; lg, floating in the page's top-right corner (scrolls with the page). */}
+        <div className="absolute top-3 right-4 z-10 lg:top-5 lg:right-8">{bell}</div>
 
         {children}
       </div>

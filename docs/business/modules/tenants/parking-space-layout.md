@@ -15,7 +15,8 @@ The purpose of this feature is to allow administrators to visually monitor all 1
 - Display all 16 parking spaces following the arrangement and positioning shown in the reference image.
 - All parking spaces must have equal dimensions.
 - Maintain the same general placement, orientation, and arrangement as the reference.
-- Each parking space must have a unique identifier (e.g., Space 01 through Space 16).
+- Each parking space has a unique name, as painted in the reference image: A1–A5, B1–B6, C1–C5 (shown as "Space A1" etc. on every page). Decided 2026-12-11, replacing "Space 01–16".
+- The page is **Parking Spaces** in the sidebar (`/parking-spaces`). Clicking a space name shows its status and occupants; clicking a vehicle shows its tenant (§7) with a **Move to** picker that does the same move as dragging, for keyboards and small screens. On phones the lot scrolls sideways instead of shrinking.
 - Clearly distinguish individual parking spaces.
 - Display the current occupancy status of each space.
 - The layout must remain readable and usable across different screen sizes.
@@ -38,7 +39,8 @@ The layout must show how many spaces are available and how many tenants are park
 Requirements:
 - All counts must be computed from the actual tenant records in the database, not from the visual layout.
 - Counts must update immediately after a successful vehicle move, for both the original and destination spaces.
-- Show status as plain text labels (Available, Partially occupied, Full), not colour coding.
+- Show status as text labels (Available, Partially occupied, Full). Each status also has a colour (asked for on 2026-12-11): green = Available, amber = Partially occupied, red = Full. The colour is used for the painted lines of each space on the lot and the dot beside each group name in the Spaces panel. The text label is always shown too, so colour is never the only signal.
+- While dragging, the space under the vehicle fills solid green with "Fits" or solid red with "No room".
 
 ## 3. Vehicle Icons
 
@@ -67,6 +69,7 @@ Requirements:
 - Vehicle placement must reflect the tenant's actual assigned parking space.
 - Display vehicles in their appropriate positions within each parking space.
 - Automatically load existing vehicle placements when the page opens or refreshes.
+- Mark each vehicle whose rental needs attention, using the same rule as the Tenants list: a red "!" when it has expired ("For renewal"), an amber clock when it expires within 7 days (0–7 days left). The mark is also on the vehicle's row in "Parked here now", its hover text and screen-reader label say why (e.g. "renews in 3 days"), and the Spaces panel shows a legend.
 - Do not use hardcoded vehicle placements or dummy records in the production implementation.
 
 ## 5. Drag-and-Drop Functionality
@@ -80,6 +83,7 @@ Administrators must be able to drag vehicle icons between parking spaces.
 - The destination parking space must be visually highlighted while dragging.
 - The system must validate the destination space before allowing the vehicle to be placed.
 - Invalid placements must be rejected.
+- Dropping a vehicle on a space with room opens a confirmation ("Move to Space B5?", who moves from where to where, and the space's units after the move). The vehicle stays in its old space until **Move** is pressed; Cancel, Esc or clicking outside keeps it there. A drop on a space without room shows the reason straight away, with no confirmation. The **Move to** picker in the panel needs no confirmation, since it already takes a button press.
 - Once a vehicle is successfully moved, its assigned parking space must automatically update in the database.
 - The interface must immediately reflect the updated placement after a successful operation.
 
@@ -142,6 +146,29 @@ The information should include:
 - Renewal Status.
 
 The displayed information must come from the actual tenant record.
+
+When the tenant's rental has expired ("For renewal"), the panel also shows "Rental expired N days ago" and a **Remove tenant** button. It opens the Tenants page with that tenant's Remove confirmation already open (`/tenants?remove=<id>`, `tenants-list.md` §4.6); nothing is removed until it is confirmed there. Cancel closes it and stays on Tenants. Same permission as Remove in Tenants (Super Admin only once roles exist).
+
+## 7A. Space History
+
+The side panel has two tabs: **Spaces** and **History**.
+
+- **Spaces** groups the spaces into Available (room for any vehicle), Partially occupied (shows units left) and Full. Selecting a space shows its status, a 4-block capacity bar, "Parked here now" (each vehicle as a row with its icon; select one for its tenant) and the last 3 people who parked there before ("Earlier in this space", with a **See all** link to the History tab). A trail at the top (All spaces › Space A2 › tenant) leads back.
+- **History** lists every stay in a space: tenant name, vehicle and plate, from and to dates with the number of days, and how it ended: "Parked here now", "Moved to Space B5" or "No longer renting". Current stays come first, then past ones with the latest end first.
+- Filters (combine freely; **Clear filters** resets them all; they are kept when switching tabs):
+  - **Search** by name or plate (every word must match; spaces in the plate are ignored).
+  - **Space** picker, or click a space on the map while the tab is open.
+  - **Parked on** (date): shows every stay that covers that day, including the day the tenant moved or left.
+  - **Until** (optional, needs Parked on first; can't be earlier): shows every stay that overlaps the range, even partly. A stay still going counts up to today. Picking a Parked on date after the Until date clears Until.
+  - A line above the list says how many stays match, e.g. "11 stays parked between Dec 1, 2026 and Dec 5, 2026".
+- The list scrolls inside the panel: 6 stays at first, then 6 more each time you scroll to the end, until "End of history".
+
+A stay is recorded automatically:
+- Adding a tenant starts a stay in their space from the rental start date.
+- Moving a vehicle ends the stay in the old space and starts one in the new space, both dated the day of the move.
+- Removing a tenant ends their stay; the record stays in the history with the tenant's name and plate as they were.
+
+History records are never edited or deleted from this page.
 
 ## 8. Security & Permissions
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type CSSProperties, type MouseEvent } from "react";
 import {
   balance,
@@ -70,13 +71,57 @@ function FilterGroup<T extends string>({
   );
 }
 
+export function TenantsListSkeleton() {
+  return (
+    <div className="mt-6 flex flex-1 flex-col gap-3" aria-busy="true" aria-label="Loading tenants">
+      <div className="skeleton h-10 w-full max-w-sm" />
+      <div className="skeleton min-h-80 w-full flex-1" />
+    </div>
+  );
+}
+
+// A link opens one tenant's dialog: ?remove=ID from Parking Spaces "Remove tenant", ?view=ID, ?renew=ID and ?payment=ID
+// from the notification bell. Reading the URL needs a Suspense boundary around this list (cacheComponents), see page.tsx.
+const LINK_PARAMS: [string, TenantAction][] = [
+  ["remove", "delete"],
+  ["view", "view"],
+  ["renew", "renew"],
+  ["payment", "payment"],
+];
+
+function linkFrom(params: URLSearchParams) {
+  for (const [param, kind] of LINK_PARAMS) {
+    const value = params.get(param);
+    if (value && /^\d{1,9}$/.test(value)) return { kind, id: Number(value), key: `${param}:${value}` };
+  }
+  return null;
+}
+
 export function TenantsList() {
+  const router = useRouter();
+  const link = linkFrom(useSearchParams());
   const { tenants, today, flash, setFlash } = useTenants();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<RenewalStatus | null>(null);
   const [vehicle, setVehicle] = useState<VehicleType | null>(null);
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<DialogState>(null);
+  // The link that was already handled. Next keeps this page alive while you visit others, so it is forgotten
+  // once the URL has no link, letting a later link for the same tenant open the dialog again.
+  const [handledKey, setHandledKey] = useState<string | null>(null);
+  if (!link && handledKey !== null) setHandledKey(null);
+  const linkOpen = link !== null && link.key !== handledKey;
+  const linked = linkOpen && tenants ? tenants.find((t) => t.id === link.id) : undefined;
+  const shownDialog: DialogState = dialog ?? (linked && link ? { kind: link.kind, tenant: linked } : null);
+
+  // Any dialog change ends the link, and the link is dropped from the URL so Back or a reload doesn't reopen it.
+  function changeDialog(next: DialogState) {
+    if (linkOpen) {
+      setHandledKey(link.key);
+      router.replace("/tenants", { scroll: false });
+    }
+    setDialog(next);
+  }
 
   useEffect(() => {
     if (!flash) return;
@@ -98,14 +143,7 @@ export function TenantsList() {
     setDialog({ kind, tenant });
   }
 
-  if (!tenants || !today) {
-    return (
-      <div className="mt-6 flex flex-1 flex-col gap-3" aria-busy="true" aria-label="Loading tenants">
-        <div className="skeleton h-10 w-full max-w-sm" />
-        <div className="skeleton min-h-80 w-full flex-1" />
-      </div>
-    );
-  }
+  if (!tenants || !today) return <TenantsListSkeleton />;
 
   const results = filterTenants(tenants, { query, status, vehicle }, today);
   const pageCount = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
@@ -283,7 +321,7 @@ export function TenantsList() {
         </div>
       )}
 
-      <TenantDialog state={dialog} onChange={setDialog} />
+      <TenantDialog state={shownDialog} onChange={changeDialog} />
 
       {flash && (
         <div className="toast toast-center sm:toast-end" role="status">
