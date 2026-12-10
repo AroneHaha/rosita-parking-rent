@@ -2,6 +2,26 @@
 
 What has been built, decided and left unfinished, newest first. Format and rules: see "Keep a progress log" in `CLAUDE.md`.
 
+## 2026-12-11: notifications: bell with alerts
+- **Done:** A bell in the top-right of every logged-in page (in the phone top bar; floating on wider screens) with a count and a panel of alerts: lot full / no room for a car, overdue payments, expired rentals (for renewal), rentals expiring within 7 days. Each alert opens the fix: Parking Spaces, or the tenant's Payments, details or Renew dialog via `/tenants?payment|view|renew=<id>`.
+- **Files:** `frontend/app/(app)/notification-bell.tsx` (new), `components/app-shell.tsx` (`bell` slot), `app/(app)/layout.tsx` (tenant store now wraps the shell), `tenants/tenants-list.tsx` (link params), `lib/tenants.ts` (`overdueDays`, `overdueAmount`, `lotAlert` + tests), docs `notifications/notifications.md`, `tenants-list.md`.
+- **Decisions:** User chose all four alert types, a floating bell (no new desktop bar) and alerts that stay until fixed, so nothing is stored and there's no read state. Overdue deadlines per arrangement (upfront = start date, daily = each day, pay later = last day) were my reading of `new-tenant.md` §7; confirm with the owner. The count badge is solid neutral with `rounded-md` corners (UI rules).
+- **Not done / known issues:** In memory; the backend needs one alerts endpoint (counts + first items) so the bell doesn't load every tenant. The empty state ("Nothing needs attention") wasn't seen in the browser because the sample data always has alerts. Checked in headless Chrome at 1600×1000 and 390×844.
+- **Next:** Placement API, then the tenants API and an alerts endpoint.
+
+## 2026-12-11: app: tab icon uses the logo
+- **Done:** The browser tab shows the navbar's "P" logo mark instead of the default Next.js icon.
+- **Files:** `frontend/app/icon.svg` (new), `frontend/app/favicon.ico` (removed).
+- **Decisions:** Next picks up `app/icon.svg` by itself, so no metadata change. The colour is the primary green written into the file (an icon can't read theme variables); a lighter green is used in dark mode so it stays visible on dark tabs. If the logo or brand colour changes, update this file too.
+- **Not done / known issues:** No PNG fallback or apple-touch-icon; old browsers without SVG favicon support show no icon.
+
+## 2026-12-11: parking spaces: renewal marks on vehicles
+- **Done:** Vehicles on the lot show a small red "!" when the rental has expired (For renewal) and an amber clock when it expires within 7 days. The same mark is on the vehicle's row in "Parked here now"; hover text and screen-reader labels say "for renewal, expired N days ago" / "renews in N days". The Spaces panel has a legend.
+- **Files:** `frontend/app/(app)/parking-spaces/parking-map.tsx` (`RenewalMark`, `renewalNote`, `SpaceList` legend, `SpaceDetails`), `parking-space-layout.md` §4.
+- **Decisions:** Reuses `renewalStatus` (same 7-day rule as Tenants). Solid discs instead of the Tenants outline icons, which don't show on the dark lot; red and amber keep the meaning they already have on Tenants.
+- **Not done / known issues:** Checked in headless Chrome at 1600×1000 only, not on a phone (marks are 16px). The drag preview doesn't show the mark.
+- **Next:** Same as below.
+
 ## 2026-12-11: parking spaces: Remove tenant for expired rentals
 - **Done:** The tenant panel on Parking Spaces shows "Rental expired N days ago" and a red **Remove tenant** button when the rental is expired. It goes to `/tenants?remove=<id>`, where that tenant's existing Remove confirmation opens. Cancel or Remove closes it and clears the link; removing frees the space and the stay shows "No longer renting" in History.
 - **Files:** `frontend/app/(app)/parking-spaces/parking-map.tsx` (`VehicleDetails`), `frontend/app/(app)/tenants/tenants-list.tsx` (`?remove=` handling, `TenantsListSkeleton`), `tenants/page.tsx` (Suspense), docs `parking-space-layout.md` §7, `tenants-list.md` §4.6.
