@@ -2,6 +2,61 @@
 
 What has been built, decided and left unfinished, newest first. Format and rules: see "Keep a progress log" in `CLAUDE.md`.
 
+## 2026-12-11: parking spaces: Remove tenant for expired rentals
+- **Done:** The tenant panel on Parking Spaces shows "Rental expired N days ago" and a red **Remove tenant** button when the rental is expired. It goes to `/tenants?remove=<id>`, where that tenant's existing Remove confirmation opens. Cancel or Remove closes it and clears the link; removing frees the space and the stay shows "No longer renting" in History.
+- **Files:** `frontend/app/(app)/parking-spaces/parking-map.tsx` (`VehicleDetails`), `frontend/app/(app)/tenants/tenants-list.tsx` (`?remove=` handling, `TenantsListSkeleton`), `tenants/page.tsx` (Suspense), docs `parking-space-layout.md` §7, `tenants-list.md` §4.6.
+- **Decisions:** The link is read with `useSearchParams` inside a Suspense boundary (required by `cacheComponents`), so /tenants stays a static page; the fallback reuses the list's loading skeleton. Next keeps visited pages alive, so the handled link id is forgotten once the URL has no `?remove=`; otherwise a second Remove from Parking Spaces wouldn't open the confirmation (found in testing).
+- **Not done / known issues:** Shown to everyone until roles exist (Super Admin only per §4.6). The Remove confirmation still has no reason field (§4.6 open item).
+- **Next:** Same as below.
+
+## 2026-12-11: parking spaces: confirm drag moves, Spaces tab resets after History
+- **Done:** Dropping a vehicle on a space with room opens a daisyUI confirmation modal (who, from, to, units after); the move is saved only on "Move". Drops without room still show the error right away. Opening the History tab (tab or "See all") now closes the open space or tenant, so going back to Spaces shows the grouped list.
+- **Files:** `frontend/app/(app)/parking-spaces/parking-map.tsx` (`ConfirmMove`, `pendingMove`, `showHistory`), `parking-space-layout.md` §5.1.
+- **Decisions:** The "Move to" picker skips the modal: it is already an explicit button press. "Move" runs the capacity check again, in case the space changed while the modal was open. Clicking a current tenant in History still opens their details in Spaces.
+- **Not done / known issues:** Not tested with a screen reader or on touch.
+- **Next:** Same as below.
+
+## 2026-12-11: parking spaces: fill the screen height on wide screens
+- **Done:** From 1280px wide, the lot and the side panel now reach the bottom of the screen instead of leaving empty space. The lot grows to the largest size that fits its box (was capped at 1024px wide), and the History list stretches to the panel's full height and scrolls inside it.
+- **Files:** `frontend/app/(app)/parking-spaces/parking-map.tsx` (row, lot box, aside, tab panel, history list classes), `parking-spaces/page.tsx` (`xl:min-h-0`).
+- **Decisions:** The lot box is a CSS size container; the lot's width is `min(100cqw, 100cqh × 82/54)`, so it keeps its shape whichever side is the limit. The page is capped at the screen height on xl, otherwise the history list made the row grow and pushed the lot off screen. The row keeps a 32rem minimum, so short screens scroll instead of shrinking the lot too far. Below 1280px nothing changed (panel under the lot).
+- **Not done / known issues:** Checked at 1920×1000, 1440×900 and 1280×720 in headless Chrome only.
+- **Next:** Same as below.
+
+## 2026-12-11: parking spaces: clearer space and tenant views in the panel
+- **Done:** The "All spaces" and "Back to Space X" buttons are replaced by a breadcrumb trail (All spaces › Space A2 › tenant). A space now shows its status dot, a 4-block capacity bar, "Parked here now" as a bordered list (vehicle icon, name, vehicle and plate, ›), and "Earlier in this space" with a small "See all" link instead of the "See full history" button.
+- **Files:** `frontend/app/(app)/parking-spaces/parking-map.tsx` (`Trail`, `SpaceDetails`, `VehicleDetails`), `vehicle-icon.tsx` (`tone`: light on the lot, dark in the panel).
+- **Follow-up (same day):** A grey divider line now separates the current state (status, bar, parked here now) from "Earlier in this space".
+- **Decisions:** User found the buttons and the plain text list confusing. Breadcrumbs (daisyUI) show where you are and lead back from any level. The icon is placed straight on the row, not in a box (UI rules).
+- **Next:** Same as below.
+
+## 2026-12-11: parking spaces: history search, dates and endless scrolling
+- **Done:** History tab has a search (name or plate), the space picker, "Parked on" date and optional "Until" date (overlap rules in `parking-space-layout.md` §7A), a match count and "Clear filters". The list loads 6 stays, then 6 more each time you scroll to its end.
+- **Files:** `frontend/lib/tenants.ts` (`filterPlacements` + test), `frontend/app/(app)/parking-spaces/parking-map.tsx` (`History`), `frontend/components/date-picker.tsx` (optional `min`, `placeholder`, `disabled`, `alignEnd`), `tenants-store.tsx` (editing a tenant's name or plate updates their current stay).
+- **Decisions:** "Within the range" read as overlapping it (parked at any point in it), matching the one-day rule. Filters live in the page, not the tab, so they survive switching tabs. Scrolling uses `IntersectionObserver` (no package); it is re-attached after each batch so a short list keeps filling. Search is not debounced because it filters in memory.
+- **Not done / known issues:** In memory; the backend needs a cursor-paginated history endpoint (6 per request, filters as query params, debounced search, index on space + from/to). Not checked on a phone.
+- **Next:** Same as below.
+
+## 2026-12-11: parking spaces: status colours
+- **Done:** Each space's painted lines on the lot are green (Available), amber (Partially occupied) or red (Full); the Spaces panel has a matching dot beside each group name. A blocked drop now fills the space solid red with "No room" (was a red outline, which looked like Full).
+- **Files:** `frontend/app/globals.css` (`--color-lot-available/partial/full`), `frontend/app/(app)/parking-spaces/parking-map.tsx` (`STATUS_COLOR`), `parking-space-layout.md` §2.1.
+- **Decisions:** Colour asked for by the user, which the UI rules allow on the element asked about; kept to Parking Spaces only. Muted tones (not neon) with about 3:1 contrast on both white and the dark lot; text labels stay. Dots use daisyUI `status`.
+- **Next:** Same as below.
+
+## 2026-12-11: parking spaces: grouped space list and History tab
+- **Done:** Side panel now has Spaces and History tabs. Spaces groups the spaces into Available, Partially occupied (with units left) and Full as small buttons. A selected space shows "Earlier in this space" (last 3) and "See full history". History lists every stay (name, vehicle, plate, from–to and days, "Parked here now" / "Moved to Space X" / "No longer renting"), filter by space, 10 at a time.
+- **Files:** `frontend/lib/tenants.ts` (`Placement`, `openPlacement`, `closePlacement`, `sortPlacements`, `stayText`, `samplePlacements` + test), `frontend/app/(app)/tenants/tenants-store.tsx` (`placements`), `frontend/app/(app)/parking-spaces/parking-map.tsx`, `parking-space-layout.md` §7A.
+- **Decisions:** The store records stays itself on add, space change and remove, so every page that moves or removes a tenant keeps the history right without extra calls. Each stay copies the name and plate so removed tenants still show.
+- **Not done / known issues:** In memory only; sample past tenants are made up. Backend will need a `space_placements` table (tenant id, space, from, to, moved to) written in the same transaction as the move/removal.
+- **Next:** Same as below.
+
+## 2026-12-11: parking spaces: lot map with drag-and-drop (frontend, sample data)
+- **Done:** `/parking-spaces`: counts (spaces, available, partially occupied, full, tenants parked); the lot drawn as in the reference image (C column sideways, A row on top, B row below, all spaces equal size) with top-down car / tricycle / motorcycle icons; drag a vehicle to another space (green "Fits" or red "No room" on the space under it, toast after). Side panel: all spaces with status and units, one space's occupants, or one vehicle's tenant (§7 fields) with a "Move to" picker. Space names are now A1–C5 on every page.
+- **Files:** `frontend/app/(app)/parking-spaces/*` (new), `frontend/lib/tenants.ts` (`SPACE_NAMES`, `spaceStatus`, `unitsText`, `moveTenant` + tests), `frontend/app/(app)/layout.tsx` (tenant store now wraps all logged-in pages; `tenants/layout.tsx` removed), `docs/business/modules/tenants/parking-space-layout.md`.
+- **Decisions:** User picked A1–C5 names everywhere and own pointer-event dragging (mouse and touch, no new package) plus the "Move to" picker for keyboards. Space numbers 1–16 stay in the data and map to names. The store moved up so a move shows in Tenants too. A space is drawn as four quarters: car = all, tricycle = front or back half, motorcycle = a quarter.
+- **Not done / known issues:** In memory only; no placement API, audit log, or locking yet. Vehicle icons are placeholders until the real ones arrive. A tenants-page toast can reappear if you leave the page within 4 seconds (store is now shared). Drag tested with scripted mouse in headless Chrome, not on a real touch screen or with a screen reader.
+- **Next:** Placement API (transaction + `lockForUpdate` on the destination space's tenants, audit log), then swap the sample store for real fetching.
+
 ## 2026-12-07: tenants: compact payment checklist
 - **Done:** The Payment modal's 30 large day boxes are now a small calendar (Su–Sa columns, one square per day with only the date; ✓ and grey fill = paid, green = selected, bold underlined = today, month name on the 1st). Price per day shown once in the header. On wide screens the calendar sits left; totals, select buttons, the record box and payment details sit right. History shows the latest 3 with "Show all".
 - **Files:** `frontend/app/(app)/tenants/payment-checklist.tsx`.

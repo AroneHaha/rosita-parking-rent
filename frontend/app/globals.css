@@ -46,6 +46,12 @@
 
 @theme {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* Parking space status colours, asked for by the user (Parking Spaces only): dots in the panel and painted lines on the lot.
+     Muted tones picked for ~3:1 or more on both white and the dark lot (#2b332e); the status is always written in text too. */
+  --color-lot-available: #4f9e6f;
+  --color-lot-partial: #c98a2e;
+  --color-lot-full: #d9604f;
 }
 
 /* daisyUI's default field border (20% of text colour) is under the 3:1 contrast

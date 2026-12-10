@@ -1,7 +1,7 @@
 // Run with: node --test lib/tenants.test.mts
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDays, amountPaid, balance, dayAmounts, daysLeft, filterTenants, formatDays, formatPeso, initialPayments, isValidContact, paidDays, recordPayment, rentalSummary, renewalStatus, sampleTenants, usedUnits, validateRental, voidPayment, SPACE_CAPACITY, type RentalValues, type Tenant } from "./tenants.ts";
+import { addDays, amountPaid, balance, dayAmounts, daysLeft, filterTenants, formatDays, formatPeso, initialPayments, isValidContact, closePlacement, filterPlacements, moveTenant, openPlacement, samplePlacements, sortPlacements, stayText, paidDays, recordPayment, rentalSummary, renewalStatus, sampleTenants, spaceLabel, spaceStatus, unitsText, usedUnits, validateRental, voidPayment, SPACE_CAPACITY, type RentalValues, type Tenant } from "./tenants.ts";
 
 const today = "2026-12-07";
 const tenants = sampleTenants(today);
@@ -38,6 +38,43 @@ test("filters combine with search", () => {
 
 test("sample data never overfills a space", () => {
   for (let space = 1; space <= 16; space++) assert.ok(usedUnits(space, tenants) <= SPACE_CAPACITY, `space ${space}`);
+});
+
+test("space names, status and units", () => {
+  assert.equal(spaceLabel(1), "Space A1");
+  assert.equal(spaceLabel(11), "Space B6");
+  assert.equal(spaceLabel(16), "Space C5");
+  assert.deepEqual([0, 2, 4].map(spaceStatus), ["available", "partial", "full"]);
+  assert.equal(unitsText(3), "3 / 4 units, 1 left");
+});
+
+test("moving a vehicle follows the capacity rules", () => {
+  const id = (surname: string) => (tenants.find((t) => t.surname === surname) as Tenant).id;
+  const move = (list: Tenant[], surname: string, to: number) => moveTenant(list, id(surname), to);
+  const apply = (list: Tenant[], moved: Tenant | string) => {
+    assert.ok(typeof moved !== "string", moved as string);
+    return list.map((t) => (t.id === moved.id ? moved : t));
+  };
+
+  // Space 1 holds a car (full); space 2 holds three motorcycles (1 left); space 6 holds two motorcycles; space 10 is empty.
+  assert.equal(move(tenants, "Santos", 1), "Space A1 is full.");
+  assert.match(move(tenants, "Dela Cruz", 2) as string, /1 unit left; a 4-Wheeled vehicle needs 4/);
+  assert.match(move(tenants, "Reyes", 2) as string, /needs 2/);
+  assert.equal((move(tenants, "Dela Cruz", 10) as Tenant).space, 10);
+
+  // 3-wheeled + 2 two-wheeled is valid and then full.
+  const afterTrike = apply(tenants, move(tenants, "Reyes", 6));
+  assert.equal(usedUnits(6, afterTrike), 4);
+  assert.equal(move(afterTrike, "Santos", 6), "Space B1 is full.");
+  // The space it left shows the vacancy.
+  assert.equal(usedUnits(3, afterTrike), 2);
+
+  // 3 two-wheeled + 1 two-wheeled is valid.
+  assert.equal(usedUnits(2, apply(tenants, move(tenants, "Castillo", 2))), 4);
+
+  assert.match(move(tenants, "Santos", 2) as string, /already in Space A2/);
+  assert.equal(move(tenants, "Santos", 17), "Choose a parking space.");
+  assert.equal(moveTenant(tenants, 999, 10), "This tenant no longer exists.");
 });
 
 test("contact numbers", () => {
@@ -124,4 +161,44 @@ test("first payment saved with a new or renewed rental", () => {
   assert.deepEqual(daily.map((p) => [p.days, p.amount]), [[[1, 2], 220]]);
   assert.deepEqual(initialPayments(rentalSummary({ ...base, arrangement: "daily" }, "4", today), "", at, "Admin"), []);
   assert.deepEqual(initialPayments(rentalSummary({ ...base, arrangement: "later" }, "4", today), "", at, "Admin"), []);
+});
+
+test("space history: one current stay per tenant, moves and leaving close it", () => {
+  const history = samplePlacements(tenants, today);
+  for (const t of tenants) assert.deepEqual(history.filter((p) => p.tenantId === t.id && !p.to).map((p) => p.space), [t.space], t.surname);
+
+  const santos = tenants.find((t) => t.surname === "Santos") as Tenant;
+  const moved = openPlacement(closePlacement(history, santos.id, today, 10), { ...santos, space: 10 }, today);
+  const mine = moved.filter((p) => p.tenantId === santos.id);
+  assert.deepEqual(mine.map((p) => [p.space, p.to, p.movedTo]), [[11, "2026-11-17", 2], [2, today, 10], [10, null, null]]);
+
+  const left = closePlacement(moved, santos.id, today);
+  assert.ok(left.filter((p) => p.tenantId === santos.id).every((p) => p.to));
+  assert.equal(left.filter((p) => p.tenantId === santos.id).at(-1)?.movedTo, null);
+
+  const sorted = sortPlacements(left);
+  assert.equal(sorted[0].to, null); // current stays first
+  assert.equal(stayText({ from: "2026-12-01", to: null }), "Since Dec 1, 2026");
+  assert.equal(stayText({ from: "2026-12-01", to: "2026-12-11" }), "Dec 1, 2026 – Dec 11, 2026, 10 days");
+});
+
+test("history filters: one day, a range, search and space", () => {
+  const history = samplePlacements(tenants, today); // today = 2026-12-07
+  const names = (f: Partial<Parameters<typeof filterPlacements>[1]>) =>
+    filterPlacements(history, { space: null, query: "", from: null, to: null, ...f }, today).map((p) => p.name);
+
+  // Pascual parked in A1 from 200 to 60 days ago (2026-05-21 to 2026-10-08).
+  assert.ok(names({ from: "2026-06-01" }).includes("Pascual, Dan"));
+  assert.ok(!names({ from: "2026-10-09" }).includes("Pascual, Dan")); // day after he left
+  assert.ok(names({ from: "2026-10-08" }).includes("Pascual, Dan")); // the day he left still counts
+  // A range overlapping the end of his stay finds him; one entirely after it doesn't.
+  assert.ok(names({ from: "2026-10-01", to: "2026-11-01" }).includes("Pascual, Dan"));
+  assert.ok(!names({ from: "2026-10-09", to: "2026-11-01" }).includes("Pascual, Dan"));
+  // Current stays count up to today.
+  assert.ok(names({ from: today }).includes("Dela Cruz, Juan"));
+
+  assert.deepEqual(names({ query: "  pascual " }), ["Pascual, Dan"]);
+  assert.deepEqual(names({ query: "NDA2468" }), ["Pascual, Dan"]);
+  assert.deepEqual(names({ query: "nobody" }), []);
+  assert.ok(names({ space: 1 }).every((n) => ["Pascual, Dan", "Dela Cruz, Juan"].includes(n)));
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type CSSProperties, type MouseEvent } from "react";
 import {
   balance,
@@ -70,13 +71,46 @@ function FilterGroup<T extends string>({
   );
 }
 
+export function TenantsListSkeleton() {
+  return (
+    <div className="mt-6 flex flex-1 flex-col gap-3" aria-busy="true" aria-label="Loading tenants">
+      <div className="skeleton h-10 w-full max-w-sm" />
+      <div className="skeleton min-h-80 w-full flex-1" />
+    </div>
+  );
+}
+
+// /tenants?remove=ID comes from Parking Spaces "Remove tenant" and opens that tenant's Remove confirmation.
+// Reading the URL needs a Suspense boundary around this list (cacheComponents), see page.tsx.
+function removeIdFrom(value: string | null) {
+  return value && /^\d{1,9}$/.test(value) ? Number(value) : null;
+}
+
 export function TenantsList() {
+  const router = useRouter();
+  const removeId = removeIdFrom(useSearchParams().get("remove"));
   const { tenants, today, flash, setFlash } = useTenants();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<RenewalStatus | null>(null);
   const [vehicle, setVehicle] = useState<VehicleType | null>(null);
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<DialogState>(null);
+  // The id whose link was already handled. Next keeps this page alive while you visit others, so it is forgotten
+  // once the URL has no ?remove=, letting a later link for the same tenant open the confirmation again.
+  const [handledId, setHandledId] = useState<number | null>(null);
+  if (removeId === null && handledId !== null) setHandledId(null);
+  const linkOpen = removeId !== null && removeId !== handledId;
+  const linked = linkOpen && tenants ? tenants.find((t) => t.id === removeId) : undefined;
+  const shownDialog: DialogState = dialog ?? (linked ? { kind: "delete", tenant: linked } : null);
+
+  // Any dialog change ends the link, and the ?remove= is dropped so Back or a reload doesn't reopen it.
+  function changeDialog(next: DialogState) {
+    if (linkOpen) {
+      setHandledId(removeId);
+      router.replace("/tenants", { scroll: false });
+    }
+    setDialog(next);
+  }
 
   useEffect(() => {
     if (!flash) return;
@@ -98,14 +132,7 @@ export function TenantsList() {
     setDialog({ kind, tenant });
   }
 
-  if (!tenants || !today) {
-    return (
-      <div className="mt-6 flex flex-1 flex-col gap-3" aria-busy="true" aria-label="Loading tenants">
-        <div className="skeleton h-10 w-full max-w-sm" />
-        <div className="skeleton min-h-80 w-full flex-1" />
-      </div>
-    );
-  }
+  if (!tenants || !today) return <TenantsListSkeleton />;
 
   const results = filterTenants(tenants, { query, status, vehicle }, today);
   const pageCount = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
@@ -283,7 +310,7 @@ export function TenantsList() {
         </div>
       )}
 
-      <TenantDialog state={dialog} onChange={setDialog} />
+      <TenantDialog state={shownDialog} onChange={changeDialog} />
 
       {flash && (
         <div className="toast toast-center sm:toast-end" role="status">

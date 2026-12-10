@@ -269,8 +269,41 @@ export function usedUnits(space: number, tenants: Tenant[], excludeId?: number) 
     .reduce((sum, t) => sum + UNITS[t.vehicleType], 0);
 }
 
+// Space numbers 1–16 map to the names painted in the lot (parking-space-layout-reference.png).
+export const SPACE_NAMES = ["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3", "B4", "B5", "B6", "C1", "C2", "C3", "C4", "C5"];
+
 export function spaceLabel(space: number) {
-  return `Space ${String(space).padStart(2, "0")}`;
+  return `Space ${SPACE_NAMES[space - 1]}`;
+}
+
+export type SpaceStatus = "available" | "partial" | "full";
+export const SPACE_STATUS_LABELS: Record<SpaceStatus, string> = { available: "Available", partial: "Partially occupied", full: "Full" };
+
+export function spaceStatus(used: number): SpaceStatus {
+  if (used === 0) return "available";
+  return used >= SPACE_CAPACITY ? "full" : "partial";
+}
+
+// "3 / 4 units, 1 left"
+export function unitsText(used: number) {
+  return `${used} / ${SPACE_CAPACITY} units, ${SPACE_CAPACITY - used} left`;
+}
+
+// Moves a tenant's vehicle to another space. Returns the updated tenant, or an error message when the move breaks a rule.
+// The backend must repeat this check inside a transaction with the destination space's tenants locked.
+export function moveTenant(tenants: Tenant[], tenantId: number, toSpace: number): Tenant | string {
+  const tenant = tenants.find((t) => t.id === tenantId);
+  if (!tenant) return "This tenant no longer exists.";
+  if (!Number.isInteger(toSpace) || toSpace < 1 || toSpace > SPACE_COUNT) return "Choose a parking space.";
+  if (tenant.space === toSpace) return `${tenant.plate} is already in ${spaceLabel(toSpace)}.`;
+  const left = SPACE_CAPACITY - usedUnits(toSpace, tenants, tenantId);
+  const needed = UNITS[tenant.vehicleType];
+  if (needed > left) {
+    return left === 0
+      ? `${spaceLabel(toSpace)} is full.`
+      : `${spaceLabel(toSpace)} has ${left} ${left === 1 ? "unit" : "units"} left; a ${VEHICLE_LABELS[tenant.vehicleType]} vehicle needs ${needed}.`;
+  }
+  return { ...tenant, space: toSpace };
 }
 
 export function formatPeso(amount: number) {
@@ -279,6 +312,61 @@ export function formatPeso(amount: number) {
 
 export function formatDate(iso: string) {
   return new Date(toUTC(iso)).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+// One stay of a vehicle in a space. Name, plate and vehicle are copied in so the record outlives a removed tenant.
+// `to` is null while the vehicle is still parked there; `movedTo` is set when the stay ended with a move, null when the tenant left.
+export type Placement = {
+  id: number;
+  tenantId: number;
+  name: string;
+  plate: string;
+  vehicleType: VehicleType;
+  space: number;
+  from: string; // YYYY-MM-DD
+  to: string | null;
+  movedTo: number | null;
+};
+
+function nextPlacementId(placements: Placement[]) {
+  return Math.max(0, ...placements.map((p) => p.id)) + 1;
+}
+
+export function openPlacement(placements: Placement[], tenant: Tenant, from: string): Placement[] {
+  const { id: tenantId, plate, vehicleType, space } = tenant;
+  return [...placements, { id: nextPlacementId(placements), tenantId, name: fullName(tenant), plate, vehicleType, space, from, to: null, movedTo: null }];
+}
+
+// Ends the tenant's current stay on `on`: a move opens the next stay the same day, otherwise the tenant left.
+export function closePlacement(placements: Placement[], tenantId: number, on: string, movedTo: number | null = null): Placement[] {
+  return placements.map((p) => (p.tenantId === tenantId && p.to === null ? { ...p, to: on, movedTo } : p));
+}
+
+// Current stays first, then past stays with the latest end first.
+export function sortPlacements(placements: Placement[]) {
+  return [...placements].sort((a, b) => (a.to === null) !== (b.to === null) ? (a.to === null ? -1 : 1) : (b.to ?? b.from).localeCompare(a.to ?? a.from) || b.id - a.id);
+}
+
+export type HistoryFilters = { space: number | null; query: string; from: string | null; to: string | null };
+
+// Space, search (every word in the name or plate) and dates. With only `from`, shows who was parked on that day;
+// with `to` too, everyone whose stay overlaps the range. A stay still going counts up to today. Sorted like sortPlacements.
+export function filterPlacements(placements: Placement[], { space, query, from, to }: HistoryFilters, today: string) {
+  const words = normalize(query).split(" ").filter(Boolean);
+  const end = to ?? from;
+  return sortPlacements(
+    placements.filter((p) => {
+      const haystack = `${normalize(p.name)} ${normalize(p.plate)} ${p.plate.replace(/\s/g, "").toLowerCase()}`;
+      return (!space || p.space === space) && words.every((w) => haystack.includes(w)) && (!from || !end || (p.from <= end && (p.to ?? today) >= from));
+    }),
+  );
+}
+
+// "Mar 3, 2026 – Dec 11, 2026, 283 days" / "Since Dec 1, 2026"
+export function stayText(p: Pick<Placement, "from" | "to">) {
+  if (!p.to) return `Since ${formatDate(p.from)}`;
+  const days = Math.max(daysLeft(p.to, p.from), 1);
+  return `${formatDate(p.from)} – ${formatDate(p.to)}, ${days} ${days === 1 ? "day" : "days"}`;
 }
 
 type Sample = [string, string, string, string, VehicleType, string, number, Plan, number, Arrangement, number | "full"];
@@ -336,4 +424,41 @@ export function sampleTenants(today: string): Tenant[] {
       payments,
     };
   });
+}
+
+// shortcut: hardcoded sample stays so the history can be reviewed without a backend; remove with the sample tenants.
+// Past tenants who left: first name, surname, vehicle, plate, space, started (days ago), left (days ago).
+const SAMPLE_LEFT: [string, string, VehicleType, string, number, number, number][] = [
+  ["Dan", "Pascual", "4", "NDA 2468", 1, 200, 60],
+  ["Leo", "Marquez", "4", "XYZ 1111", 10, 120, 50],
+  ["Mila", "Ocampo", "2", "222 STU", 2, 100, 40],
+  ["Bea", "Lim", "2", "111 PQR", 12, 90, 30],
+  ["Rico", "Domingo", "2", "333 VWX", 11, 40, 25],
+  ["Tony", "Cruz", "3", "TRK 777", 13, 70, 10],
+  ["Ivy", "Santiago", "3", "TRV 135", 16, 50, 5],
+];
+// Current tenants who moved here from another space: surname, earlier space, started there (days ago), moved (days ago).
+const SAMPLE_MOVED: [string, number, number, number][] = [
+  ["Santos", 11, 60, 20],
+  ["Mendoza", 10, 45, 18],
+  ["Castillo", 12, 30, 6],
+];
+
+export function samplePlacements(tenants: Tenant[], today: string): Placement[] {
+  let placements: Placement[] = [];
+  for (const [first, surname, vehicleType, plate, space, from, to] of SAMPLE_LEFT) {
+    const tenant = { id: 1000 + placements.length, firstName: first, surname, plate, vehicleType, space } as Tenant;
+    placements = closePlacement(openPlacement(placements, tenant, addDays(today, -from)), tenant.id, addDays(today, -to));
+  }
+  for (const tenant of tenants) {
+    const moved = SAMPLE_MOVED.find(([surname]) => surname === tenant.surname);
+    let since = tenant.startDate < today ? tenant.startDate : today;
+    if (moved) {
+      const [, space, from, to] = moved;
+      since = addDays(today, -to);
+      placements = closePlacement(openPlacement(placements, { ...tenant, space }, addDays(today, -from)), tenant.id, since, tenant.space);
+    }
+    placements = openPlacement(placements, tenant, since);
+  }
+  return placements;
 }
